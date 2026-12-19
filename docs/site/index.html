@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LIS PLAYER — проект</title>
+    <style>
+      :root { color-scheme: light; --ink: #1c1a16; --muted: #6d675c; --line: #e4dfd4; --gold: #8a6a32; --bg: #f6f3ec; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.45 "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+      main { max-width: 820px; margin: 0 auto; padding: 28px 18px 64px; }
+      h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+      h2 { font-size: 16px; margin: 28px 0 8px; }
+      p { color: var(--muted); margin: 0 0 12px; }
+      .row, .fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      input[type="text"] { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 10px; min-width: 180px; }
+      button, .file { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+      button:hover { border-color: var(--gold); }
+      .status { min-height: 1.2em; margin-top: 8px; }
+      ul { list-style: none; padding: 0; margin: 0; }
+      li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+      li button { padding: 4px 10px; }
+      .empty, .where { color: var(--muted); }
+      .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Проект</h1>
+      <p id="status" class="status">Ищу плеер на этом компьютере…</p>
+      <div class="card">
+        <div class="fields">
+          <input id="project" type="text" value="Проект" placeholder="Папка проекта" />
+          <input id="character" type="text" placeholder="Персонаж" />
+          <label class="file">Сгенерированные файлы<input id="files" type="file" accept="image/*,video/*,audio/*" multiple hidden /></label>
+        </div>
+        <div class="row" style="margin-top: 10px">
+          <button type="button" id="btn-watch">Смотреть в плеере</button>
+          <button type="button" id="btn-save">Проект в библиотеку</button>
+          <a href="lisplayer://wake">Запустить плеер</a>
+        </div>
+        <ul id="project-files"></ul>
+        <p id="where" class="where"></p>
+      </div>
+      <h2>Видео из истории</h2>
+      <ul id="history"></ul>
+      <h2>Видео из библиотеки</h2>
+      <ul id="library"></ul>
+    </main>
+    <script>
+      const door = "http://127.0.0.1:47323";
+      const statusEl = document.getElementById("status");
+      const whereEl = document.getElementById("where");
+      const made = [];
+      function say(text) { statusEl.textContent = text; }
+      function projectName() { return document.getElementById("project").value.trim() || "Проект"; }
+      function characterName() { return document.getElementById("character").value.trim(); }
+      async function ping() {
+        const res = await fetch(door + "/lis/ping");
+        return res.json();
+      }
+      async function ensurePlayer() {
+        try {
+          await ping();
+          return true;
+        } catch {
+          window.location.href = "lisplayer://wake";
+        }
+        for (let i = 0; i < 24; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          try {
+            await ping();
+            return true;
+          } catch {
+            // the player is still starting
+          }
+        }
+        say("Плеер не запущен. Установите LIS PLAYER и нажмите «Запустить плеер».");
+        return false;
+      }
+      function paintProject() {
+        const root = document.getElementById("project-files");
+        root.replaceChildren();
+        if (!made.length) {
+          const li = document.createElement("li");
+          li.className = "empty";
+          li.textContent = "В проекте пока нет сгенерированных файлов";
+          root.appendChild(li);
+          return;
+        }
+        made.forEach((row, index) => {
+          const li = document.createElement("li");
+          const name = document.createElement("span");
+          const who = row.character ? " · " + row.character : "";
+          name.textContent = row.file.name + who + (row.saved ? " · в библиотеке" : " · на сайте");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = "Смотреть";
+          btn.addEventListener("click", () => watchOne(index));
+          li.append(name, btn);
+          root.appendChild(li);
+        });
+      }
+      function dropSiteCache(row) {
+        if (row.url) {
+          URL.revokeObjectURL(row.url);
+          row.url = "";
+        }
+        row.file = { name: row.file.name };
+        row.saved = true;
+      }
+      async function sendFile(row) {
+        const params = new URLSearchParams({
+          project: projectName(),
+          character: row.character || characterName(),
+          name: row.file.name,
+        });
+        const res = await fetch(door + "/lis/file?" + params.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: row.file,
+        });
+        const data = await res.json();
+        if (!data.ok || !data.files?.[0]) {
+          throw new Error(data.error || "Не сохранилось");
+        }
+        row.libraryPath = data.files[0];
+        dropSiteCache(row);
+        return data;
+      }
+      async function watchOne(index) {
+        if (!(await ensurePlayer())) return;
+        const row = made[index];
+        say("Передаю в плеер…");
+        try {
+          if (!row.saved) await sendFile(row);
+          const opened = await fetch(door + "/lis/open", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: row.libraryPath }),
+          }).then((res) => res.json());
+          say(opened.ok ? "Открыто в плеере, с сайта убрано" : opened.error || "Не открылось");
+          whereEl.textContent = row.libraryPath;
+          paintProject();
+        } catch (err) {
+          say(err.message || "Плеер не принял файл");
+        }
+      }
+      async function saveProject() {
+        if (!made.length) {
+          say("Сначала добавьте сгенерированные файлы");
+          return;
+        }
+        if (!(await ensurePlayer())) return;
+        say("Кладу проект в библиотеку…");
+        let last = "";
+        let count = 0;
+        for (const row of made) {
+          if (row.saved) {
+            count += 1;
+            last = row.libraryPath || last;
+            continue;
+          }
+          const data = await sendFile(row);
+          count += data.count || 1;
+          last = data.files[0] || last;
+        }
+        paintProject();
+        whereEl.textContent = last;
+        say("Проект в библиотеке · " + count);
+        await refresh();
+      }
+      function list(id, rows) {
+        const root = document.getElementById(id);
+        root.replaceChildren();
+        if (!rows?.length) {
+          const li = document.createElement("li");
+          li.className = "empty";
+          li.textContent = "Пока пусто";
+          root.appendChild(li);
+          return;
+        }
+        rows.forEach((row) => {
+          const li = document.createElement("li");
+          const name = document.createElement("span");
+          name.textContent = row.name;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = "Открыть";
+          btn.addEventListener("click", () => openSaved(row.path));
+          li.append(name, btn);
+          root.appendChild(li);
+        });
+      }
+      async function openSaved(filePath) {
+        if (!(await ensurePlayer())) return;
+        const data = await fetch(door + "/lis/open", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: filePath }),
+        }).then((res) => res.json());
+        say(data.ok ? "Открыто в плеере" : data.error || "Не открылось");
+      }
+      async function refresh() {
+        const info = await ping();
+        say("Плеер на связи. Библиотека: " + info.library);
+        const data = await fetch(door + "/lis/videos").then((res) => res.json());
+        list("history", data.history || []);
+        list("library", data.libraryVideos || []);
+      }
+      document.getElementById("files").addEventListener("change", (event) => {
+        const who = characterName();
+        [...event.target.files].forEach((file) => {
+          made.push({ file, character: who, url: URL.createObjectURL(file), saved: false, libraryPath: "" });
+        });
+        event.target.value = "";
+        paintProject();
+      });
+      document.getElementById("btn-watch").addEventListener("click", () => {
+        if (!made.length) {
+          say("Сначала добавьте сгенерированные файлы");
+          return;
+        }
+        const index = made.findIndex((row) => !row.saved);
+        watchOne(index >= 0 ? index : 0).catch(() => say("Плеер не запущен"));
+      });
+      document.getElementById("btn-save").addEventListener("click", () => {
+        saveProject().catch(() => say("Плеер не запущен"));
+      });
+      paintProject();
+      refresh().catch(() => say("Плеер не запущен. Нажмите «Запустить плеер»."));
+    </script>
+  </body>
+</html>

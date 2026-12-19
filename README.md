@@ -18,4 +18,4 @@
 | --- | --- | --- |
 | 1.0.0 | [Установить](https://github.com/lis-creative-suite/lis-player-1.0/releases/download/v1.0.0/LIS-PLAYER-Setup-1.0.0.exe) | [Установить](https://github.com/lis-creative-suite/lis-player-1.0/releases/download/v1.0.0/LIS-PLAYER-1.0.1.apk) |
 
-[Выпуск](https://github.com/lis-creative-suite/lis-player-1.0/releases) · [Портал](https://lis-creative-suite.github.io/lis-player-1.0/) · [Инструкция](docs/ИНСТРУКЦИЯ.md)
+[Выпуск](https://github.com/lis-creative-suite/lis-player-1.0/releases) · [Портал](https://lis-creative-suite.github.io/lis-player-1.0/) · [Сайт](https://lis-creative-suite.github.io/lis-player-1.0/site/) · [Инструкция](docs/ИНСТРУКЦИЯ.md)
